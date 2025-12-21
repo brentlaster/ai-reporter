@@ -70,20 +70,20 @@ If you prefer manual steps:
 # 1. Install Claude Code CLI
 npm install -g @anthropic-ai/claude-code
 
-# 2. Authenticate with Claude Max
-claude-auth login
-# Follow the browser prompts
+# 2. Trigger authentication (opens browser on first use)
+claude -p "hello"
+# Follow the browser prompts to log in with your Claude Max account
 
-# 3. Verify authentication
-claude-auth status
+# 3. Verify it's working
+claude -p "say 'auth ok'"
 
 # 4. Set up Python
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -r requirements.txt
+pip install -r requirements-minimal.txt
 
 # 5. Generate a briefing
-python generate_briefing.py
+python generate_briefing_cli.py
 ```
 
 ## Usage
@@ -167,16 +167,16 @@ schedule:
 
 ### How OAuth Works
 
-1. When you run `claude-auth login`, it opens a browser for Anthropic OAuth
-2. After login, tokens are stored locally in `~/.config/claude/` (Linux/Mac) or equivalent
-3. The Claude Code SDK uses these tokens automatically
+1. When you first run `claude`, it opens a browser for Anthropic OAuth
+2. After login, tokens are stored locally in `~/.claude/` or similar
+3. The Claude CLI uses these tokens automatically
 4. Tokens refresh automatically as needed
 
 ### Keeping Authentication Active
 
 - Tokens persist across reboots
 - They refresh automatically when used
-- If you see authentication errors, run `claude-auth login` again
+- If you see authentication errors, run `claude -p "hello"` to re-authenticate
 
 ### Security Notes
 

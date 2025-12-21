@@ -57,32 +57,38 @@ echo ""
 # -----------------------------------------------------------------------------
 echo "Step 3: Claude Authentication..."
 echo ""
-echo "You need to authenticate with your Claude Max account."
-echo "This will open a browser for OAuth login."
+echo "Claude Code authenticates automatically on first use."
+echo "It will open a browser for OAuth login when needed."
 echo ""
 
-read -p "Authenticate now? [Y/n]: " AUTH_NOW
-AUTH_NOW="${AUTH_NOW:-Y}"
+# Check if already authenticated by running a simple command
+echo "Checking current authentication status..."
 
-if [[ "$AUTH_NOW" =~ ^[Yy] ]]; then
+# Try to run claude with a simple prompt to trigger auth if needed
+if claude --version &>/dev/null; then
+    echo "✅ Claude CLI is accessible"
     echo ""
-    echo "Running: claude-auth login"
-    echo "Follow the prompts in your browser..."
-    echo ""
-    
-    claude-auth login
-    
+    echo "Running a test to verify/trigger authentication..."
+    echo "(This may open a browser window for login)"
     echo ""
     
-    # Verify authentication
-    if claude-auth status 2>/dev/null | grep -qi "authenticated\|logged in"; then
+    # Run a minimal test - this will trigger OAuth if not authenticated
+    TEST_OUTPUT=$(claude --print -p "Say 'auth ok' and nothing else" 2>&1) || true
+    
+    if echo "$TEST_OUTPUT" | grep -qi "auth ok\|authenticated\|success"; then
         echo "✅ Authentication successful!"
+    elif echo "$TEST_OUTPUT" | grep -qi "error\|unauthorized\|login"; then
+        echo ""
+        echo "⚠️  Authentication may be required."
+        echo "   The browser should have opened for OAuth login."
+        echo "   If not, try running: claude -p 'hello'"
+        echo ""
     else
-        echo "⚠️  Authentication status unclear. Try running a test query."
+        echo "✅ Claude responded - authentication appears to be working"
     fi
 else
-    echo ""
-    echo "Skipped. Run 'claude-auth login' later to authenticate."
+    echo "❌ Claude CLI not responding correctly"
+    echo "   Try running: claude --version"
 fi
 echo ""
 
@@ -104,7 +110,7 @@ fi
 
 source "$VENV_DIR/bin/activate"
 pip install --upgrade pip -q
-pip install -r "$SCRIPT_DIR/requirements.txt" -q
+pip install -r "$SCRIPT_DIR/requirements-minimal.txt" -q
 
 echo "✅ Python environment ready"
 echo ""
@@ -121,7 +127,7 @@ RUN_TEST="${RUN_TEST:-Y}"
 if [[ "$RUN_TEST" =~ ^[Yy] ]]; then
     echo ""
     echo "Running test generation..."
-    python "$SCRIPT_DIR/generate_briefing.py" --oauth
+    python "$SCRIPT_DIR/generate_briefing_cli.py"
     
     if [ $? -eq 0 ]; then
         echo ""
@@ -218,7 +224,7 @@ echo ""
 echo "To generate a briefing manually:"
 echo "  cd $SCRIPT_DIR"
 echo "  source .venv/bin/activate"
-echo "  python generate_briefing.py"
+echo "  python generate_briefing_cli.py"
 echo ""
 echo "Your Claude Max subscription will be used - no API costs!"
 echo ""

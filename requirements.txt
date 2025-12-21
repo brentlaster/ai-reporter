@@ -1,8 +1,8 @@
 # Web search (free, no API key needed)
-duckduckgo-search>=6.0.0
+ddgs>=7.0.0
 
 # For generate_briefing.py (SDK version)
-claude-code-sdk>=0.1.0
+claude-code-sdk>=0.0.20
 anyio>=4.0.0
 
 # Note: generate_briefing_cli.py only needs duckduckgo-search

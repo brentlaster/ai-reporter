@@ -8,7 +8,7 @@ No API keys or credits required!
 import asyncio
 from claude_code_sdk import query, query_with_oauth, ClaudeCodeOptions
 from claude_code_sdk.types import AssistantMessage, TextBlock, ResultMessage
-from duckduckgo_search import DDGS
+from ddgs import DDGS
 from datetime import datetime, timedelta
 from pathlib import Path
 import sys

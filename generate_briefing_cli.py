@@ -7,7 +7,7 @@ No SDK needed, just the Claude CLI!
 
 import subprocess
 import json
-from duckduckgo_search import DDGS
+from ddgs import DDGS
 from datetime import datetime, timedelta
 from pathlib import Path
 import sys
