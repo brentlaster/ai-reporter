@@ -1,2 +1,9 @@
-anthropic>=0.40.0
-sendgrid>=6.10.0  # Optional: for email notifications
+# Web search (free, no API key needed)
+duckduckgo-search>=6.0.0
+
+# For generate_briefing.py (SDK version)
+claude-code-sdk>=0.1.0
+anyio>=4.0.0
+
+# Note: generate_briefing_cli.py only needs duckduckgo-search
+# and the Claude CLI (npm install -g @anthropic-ai/claude-code)

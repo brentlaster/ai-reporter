@@ -1,0 +1,3 @@
+# Minimal requirements for generate_briefing_cli.py
+# Only needs DuckDuckGo search - Claude CLI handles the rest!
+duckduckgo-search>=6.0.0

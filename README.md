@@ -1,181 +1,264 @@
-# AI Intelligence Briefing Automation
+# AI Intelligence Briefing (Claude Code SDK)
 
-Automated weekly AI industry intelligence briefings powered by Claude with web search.
+**Use your Claude Max subscription for automated AI briefings - no API credits needed!**
 
-## What It Does
+This version uses the [Claude Code SDK](https://github.com/arthurcolle/claude-code-sdk-python) which supports OAuth authentication with your Claude Max subscription.
 
-Every Monday at 8:00 AM UTC (or on-demand), this workflow:
+## Why This Version?
 
-1. **Searches** the web for AI developments from the past 7-14 days
-2. **Generates** a structured briefing covering:
-   - Critical developments (model releases, regulations, safety incidents)
-   - Technical advances (benchmarks, protocols, open source)
-   - Business impact (enterprise adoption, ROI data, pricing)
-   - Practical applications (new tools, integrations)
-   - Industry movements (funding, acquisitions, partnerships)
-   - Training topic opportunities
-   - Three actionable recommendations
-3. **Commits** the briefing to the `briefings/` directory
-4. **Optionally** sends email and/or Slack notifications
+| Approach | Cost | Quality | Setup |
+|----------|------|---------|-------|
+| **This (Claude Max)** | **$0** (included in subscription) | Excellent (Claude) | OAuth login |
+| Anthropic API | ~$0.20-1.50/week | Excellent | API key |
+| Ollama Local | $0 (electricity) | Good | Hardware needed |
 
-## Quick Setup (5 minutes)
+If you have a Claude Max subscription ($100/month), you already have access to Claude - this lets you use it programmatically without additional API costs.
 
-### 1. Create Repository
+## How It Works
 
-```bash
-# Clone or copy this directory to a new repo
-git init ai-briefing
-cd ai-briefing
-# Copy all files from this package
-git add .
-git commit -m "Initial setup"
-git push -u origin main
+```
+┌─────────────────────────────────────────────────────────────┐
+│                    Your Machine                              │
+│  ┌─────────────┐    ┌─────────────┐    ┌─────────────────┐  │
+│  │ Claude Code │    │ DuckDuckGo  │    │    Python       │  │
+│  │    SDK      │◄───│   Search    │◄───│   Script        │  │
+│  │  (OAuth)    │    │  (free)     │    │                 │  │
+│  └──────┬──────┘    └─────────────┘    └────────┬────────┘  │
+│         │                                        │           │
+│         ▼                                        │           │
+│    Claude Max ◄──────────────────────────────────┘           │
+│   (your subscription)                                        │
+└─────────────────────────────────────────────────────────────┘
 ```
 
-### 2. Add Anthropic API Key
+1. DuckDuckGo searches for recent AI news (free, no API key)
+2. Claude Code SDK sends the search results to Claude for analysis
+3. Claude (via your Max subscription) generates the briefing
+4. Output is saved as markdown
 
-1. Go to your repo → **Settings** → **Secrets and variables** → **Actions**
-2. Click **New repository secret**
-3. Name: `ANTHROPIC_API_KEY`
-4. Value: Your API key from [console.anthropic.com](https://console.anthropic.com/)
+## Quick Start
 
-### 3. Enable GitHub Actions
+### Prerequisites
 
-1. Go to repo → **Actions** tab
-2. Click **"I understand my workflows, go ahead and enable them"**
+- **Claude Max subscription** ($100/month plan)
+- **Node.js** (for Claude Code CLI)
+- **Python 3.10+**
 
-### 4. Test It
+### Setup (5 minutes)
 
-1. Go to **Actions** → **Weekly AI Intelligence Briefing**
-2. Click **Run workflow** → **Run workflow**
-3. Wait ~2-3 minutes for completion
-4. Check the `briefings/` directory for your first report
+```bash
+# 1. Clone/download this repo
+cd ai-briefing-claude-code
 
-## Configuration Options
+# 2. Run setup script
+chmod +x setup.sh
+./setup.sh
+```
 
-### Change Schedule
+The setup script will:
+1. Install Claude Code CLI
+2. Authenticate with your Claude Max account (opens browser)
+3. Set up Python environment
+4. Run a test generation
+5. Optionally configure GitHub Actions automation
 
-Edit `.github/workflows/ai-briefing.yml`:
+### Manual Setup
+
+If you prefer manual steps:
+
+```bash
+# 1. Install Claude Code CLI
+npm install -g @anthropic-ai/claude-code
+
+# 2. Authenticate with Claude Max
+claude-auth login
+# Follow the browser prompts
+
+# 3. Verify authentication
+claude-auth status
+
+# 4. Set up Python
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+
+# 5. Generate a briefing
+python generate_briefing.py
+```
+
+## Usage
+
+### Generate a Briefing
+
+**Option 1: CLI Version (Recommended - Simpler)**
+```bash
+source .venv/bin/activate
+python generate_briefing_cli.py
+```
+
+**Option 2: SDK Version**
+```bash
+source .venv/bin/activate
+python generate_briefing.py
+```
+
+The CLI version directly invokes the `claude` command and is more reliable.
+The SDK version uses the Python SDK which provides more programmatic control.
+
+### Use API Key Instead of OAuth
+
+If you prefer to use an API key:
+
+```bash
+export ANTHROPIC_API_KEY="your-key"
+python generate_briefing.py --api-key
+```
+
+### Reuse Cached Search Results
+
+To regenerate with cached search data:
+
+```bash
+python generate_briefing.py --skip-search
+```
+
+## Automating with GitHub Actions
+
+Since OAuth tokens are stored locally, you need a **self-hosted runner** on the machine where you authenticated.
+
+### Option 1: Setup Script (Recommended)
+
+The `setup.sh` script includes runner setup:
+
+```bash
+./setup.sh
+# Select "y" when asked about GitHub Actions runner
+```
+
+### Option 2: Manual Runner Setup
+
+1. Go to your repo → **Settings** → **Actions** → **Runners** → **New self-hosted runner**
+
+2. Follow GitHub's instructions, adding labels: `self-hosted,claude-code`
+   ```bash
+   ./config.sh --url https://github.com/YOUR/REPO \
+               --token YOUR_TOKEN \
+               --labels self-hosted,claude-code
+   ```
+
+3. Install as a service:
+   ```bash
+   sudo ./svc.sh install
+   sudo ./svc.sh start
+   ```
+
+4. Push this repo to GitHub - the workflow will run on your machine
+
+### Schedule
+
+By default, runs every Monday at 8:00 AM UTC. Edit `.github/workflows/ai-briefing.yml` to change:
 
 ```yaml
 schedule:
-  # Current: Monday 8 AM UTC
-  - cron: '0 8 * * 1'
-  
-  # Examples:
-  # Every day at 9 AM UTC:     '0 9 * * *'
-  # Tue/Fri at 7 AM UTC:       '0 7 * * 2,5'
-  # First Monday of month:     '0 8 1-7 * 1'
+  - cron: '0 8 * * 1'  # Monday 8 AM UTC
 ```
 
-### Change Model
+## Authentication Details
 
-Edit `generate_briefing.py`:
+### How OAuth Works
 
-```python
-# Options (as of Dec 2025):
-MODEL = "claude-sonnet-4-20250514"      # Default - good balance
-MODEL = "claude-opus-4-5-20250514"      # More thorough, higher cost
-MODEL = "claude-haiku-4-5-20251001"     # Faster, lower cost
+1. When you run `claude-auth login`, it opens a browser for Anthropic OAuth
+2. After login, tokens are stored locally in `~/.config/claude/` (Linux/Mac) or equivalent
+3. The Claude Code SDK uses these tokens automatically
+4. Tokens refresh automatically as needed
+
+### Keeping Authentication Active
+
+- Tokens persist across reboots
+- They refresh automatically when used
+- If you see authentication errors, run `claude-auth login` again
+
+### Security Notes
+
+- OAuth tokens are stored in your home directory
+- Only your user account can access them
+- For self-hosted runners, ensure the runner runs as your user (or a user with the tokens)
+
+## Output
+
+Briefings are saved to `briefings/`:
+
 ```
-
-### Customize the Prompt
-
-Edit the `BRIEFING_PROMPT` variable in `generate_briefing.py` to adjust:
-- Sections and structure
-- Focus areas
-- Output length
-- Specific companies or topics to track
-
-## Optional: Email Notifications
-
-### Using SendGrid
-
-1. Create a [SendGrid account](https://sendgrid.com/) (free tier: 100 emails/day)
-2. Create an API key with "Mail Send" permission
-3. Add secrets and variables to your repo:
-
-   **Secrets:**
-   - `SENDGRID_API_KEY`: Your SendGrid API key
-
-   **Variables** (Settings → Secrets and variables → Actions → Variables):
-   - `SENDGRID_ENABLED`: `true`
-   - `EMAIL_TO`: `your@email.com`
-   - `EMAIL_FROM`: `briefings@yourdomain.com` (must be verified in SendGrid)
-
-## Optional: Slack Notifications
-
-1. Create a [Slack Incoming Webhook](https://api.slack.com/messaging/webhooks)
-2. Add to your repo:
-
-   **Secrets:**
-   - `SLACK_WEBHOOK_URL`: Your webhook URL
-
-   **Variables:**
-   - `SLACK_ENABLED`: `true`
-
-## Local Development
-
-Run the briefing generator locally:
-
-```bash
-# Install dependencies
-pip install -r requirements.txt
-
-# Set your API key
-export ANTHROPIC_API_KEY="your-key-here"
-
-# Generate a briefing
-python generate_briefing.py
-
-# Output appears in briefings/
+briefings/
+├── AI_Intelligence_Briefing_2025-12-15.md   # The briefing
+└── search_results_2025-12-15.md              # Raw search data
 ```
-
-## Cost Estimate
-
-Using Claude Sonnet with web search:
-- **Per briefing:** ~$0.15-0.30 (depending on search depth)
-- **Weekly:** ~$0.60-1.20/month
-- **Daily:** ~$4.50-9.00/month
-
-Using Claude Opus for more thorough analysis:
-- **Per briefing:** ~$1.00-2.00
-- **Weekly:** ~$4-8/month
 
 ## Troubleshooting
 
-### "API key not found"
-- Verify `ANTHROPIC_API_KEY` is set in repository secrets
-- Check the secret name matches exactly (case-sensitive)
+### "Claude Code CLI not found"
 
-### "Rate limit exceeded"
-- Web search has rate limits; try again in a few minutes
-- Consider using Haiku for lower priority runs
+```bash
+npm install -g @anthropic-ai/claude-code
+```
+
+### "Authentication failed" or "Not logged in"
+
+```bash
+claude-auth login
+# Follow browser prompts
+claude-auth status  # Verify
+```
+
+### "Module not found: claude_code_sdk"
+
+```bash
+pip install claude-code-sdk
+# Or reinstall requirements
+pip install -r requirements.txt
+```
 
 ### Workflow not running on schedule
-- GitHub may delay scheduled workflows by up to 15 minutes
-- Scheduled workflows don't run on forks
-- Check Actions tab for any disabled workflows
+
+- Self-hosted runner must be online at scheduled time
+- Check runner status: `sudo ./svc.sh status`
+- View runner logs: `journalctl -u actions.runner.*`
 
 ### Empty or short briefing
-- Web search may have timed out; re-run the workflow
-- Check Anthropic status page for API issues
+
+- Check DuckDuckGo search is working (view `search_results_*.md`)
+- Try running manually to see any errors
+- Verify Claude authentication is working
+
+## Comparison to Other Versions
+
+| Feature | This Version | API Version | Ollama Version |
+|---------|-------------|-------------|----------------|
+| Model | Claude (Sonnet/Opus) | Claude (Sonnet/Opus) | Mistral/Llama (7B) |
+| Quality | ⭐⭐⭐⭐⭐ | ⭐⭐⭐⭐⭐ | ⭐⭐⭐ |
+| Cost | $0 extra | ~$0.20-1.50/week | $0 |
+| Requires | Claude Max sub | API credits | Local GPU |
+| Speed | ~2-3 min | ~1-2 min | ~10-20 min |
+| Search | DuckDuckGo | Claude native | DuckDuckGo |
 
 ## File Structure
 
 ```
 .
-├── .github/
-│   └── workflows/
-│       └── ai-briefing.yml    # GitHub Actions workflow
-├── briefings/                  # Generated briefings (auto-created)
-│   └── AI_Intelligence_Briefing_YYYY-MM-DD.md
-├── generate_briefing.py        # Main generation script
-├── send_email.py              # Optional email sender
-├── requirements.txt           # Python dependencies
-└── README.md                  # This file
+├── .github/workflows/
+│   └── ai-briefing.yml      # GitHub Actions (self-hosted)
+├── briefings/                # Generated output
+├── generate_briefing.py      # Main script
+├── requirements.txt          # Python dependencies
+├── setup.sh                  # Setup script
+└── README.md
 ```
+
+## Credits
+
+- [Claude Code SDK](https://github.com/arthurcolle/claude-code-sdk-python) by Arthur Colle
+- Based on Anthropic's Claude Code
 
 ## License
 
-MIT - Use freely for personal or commercial purposes.
+MIT

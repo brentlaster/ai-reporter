@@ -1,46 +1,141 @@
 #!/usr/bin/env python3
 """
 AI Intelligence Briefing Generator
-Automatically generates weekly AI industry briefings using Claude with web search.
+Uses Claude Code SDK with OAuth - works with Claude Max subscription.
+No API keys or credits required!
 """
 
-import anthropic
-import os
-import sys
+import asyncio
+from claude_code_sdk import query, query_with_oauth, ClaudeCodeOptions
+from claude_code_sdk.types import AssistantMessage, TextBlock, ResultMessage
+from duckduckgo_search import DDGS
 from datetime import datetime, timedelta
 from pathlib import Path
+import sys
+import time
+import argparse
+import os
 
-# Configuration
-MODEL = "claude-sonnet-4-20250514"  # Good balance of capability and cost
-MAX_TOKENS = 16000
+# =============================================================================
+# CONFIGURATION
+# =============================================================================
+
 OUTPUT_DIR = Path("briefings")
+SEARCH_RESULTS_PER_QUERY = 8
 
-BRIEFING_PROMPT = """Create a comprehensive AI intelligence briefing covering the last 7-14 days. 
+# Use OAuth by default (Claude Max), fall back to API key if available
+USE_OAUTH = os.environ.get("USE_API_KEY", "").lower() != "true"
 
-Structure the briefing with these sections:
+# Search queries for comprehensive AI news coverage
+SEARCH_QUERIES = [
+    "AI model releases this week {date_range}",
+    "OpenAI GPT announcement news {date_range}",
+    "Anthropic Claude update release {date_range}",
+    "Google Gemini DeepMind news {date_range}",
+    "xAI Grok release update {date_range}",
+    "AI regulation policy government law {date_range}",
+    "enterprise AI adoption business {date_range}",
+    "AI safety incident concerns {date_range}",
+    "AI startup funding round investment {date_range}",
+    "open source AI LLM model release {date_range}",
+    "MCP model context protocol {date_range}",
+    "AI benchmark results evaluation {date_range}",
+    "AI coding tools GitHub Copilot Cursor {date_range}",
+    "Meta AI Llama release {date_range}",
+    "Microsoft AI Copilot Azure news {date_range}",
+]
+
+# =============================================================================
+# SEARCH FUNCTIONS
+# =============================================================================
+
+def search_web(query: str, max_results: int = SEARCH_RESULTS_PER_QUERY) -> list[dict]:
+    """Search using DuckDuckGo."""
+    try:
+        with DDGS() as ddgs:
+            results = list(ddgs.text(query, max_results=max_results))
+            return results
+    except Exception as e:
+        print(f"  ⚠️  Search failed: {e}")
+        return []
+
+
+def gather_search_results() -> str:
+    """Run all search queries and compile results."""
+    
+    today = datetime.now()
+    week_ago = today - timedelta(days=7)
+    date_range = f"{week_ago.strftime('%B %d')} to {today.strftime('%B %d, %Y')}"
+    
+    all_results = []
+    seen_urls = set()
+    
+    print(f"\n📡 Searching for AI news ({date_range})...\n")
+    
+    for i, query_template in enumerate(SEARCH_QUERIES, 1):
+        query = query_template.format(date_range=date_range)
+        print(f"  [{i}/{len(SEARCH_QUERIES)}] {query[:55]}...")
+        
+        results = search_web(query)
+        
+        for r in results:
+            url = r.get('href', '')
+            if url and url not in seen_urls:
+                seen_urls.add(url)
+                all_results.append({
+                    'title': r.get('title', ''),
+                    'url': url,
+                    'snippet': r.get('body', '')
+                })
+        
+        time.sleep(0.3)
+    
+    print(f"\n✅ Found {len(all_results)} unique articles\n")
+    
+    # Format for LLM
+    formatted = "# Web Search Results\n\n"
+    for i, r in enumerate(all_results, 1):
+        formatted += f"## [{i}] {r['title']}\n"
+        formatted += f"URL: {r['url']}\n"
+        formatted += f"{r['snippet']}\n\n"
+    
+    return formatted
+
+
+# =============================================================================
+# LLM GENERATION WITH CLAUDE CODE SDK
+# =============================================================================
+
+BRIEFING_PROMPT = """You are an AI industry analyst creating a comprehensive weekly intelligence briefing.
+
+Based on the search results provided, create a detailed briefing with these sections:
 
 ## 1. Critical Developments 🚨
 Major model releases, regulatory changes, safety incidents. Flag truly critical items with 🚨.
+Include: release dates, key capabilities, pricing if mentioned, source URLs.
 
 ## 2. Technical Advances
 New capabilities, benchmark results, protocol updates (especially MCP), open source releases.
+Compare to previous versions where relevant.
 
 ## 3. Business Impact
 Enterprise adoption data, ROI metrics, vendor announcements, pricing changes.
+Include specific numbers and percentages where available.
 
 ## 4. Practical Applications
 New tools available to practitioners, integration options, accessibility updates.
+Note which are generally available vs limited preview.
 
 ## 5. Industry Movements
-Funding rounds, acquisitions, partnerships, market shifts.
+Funding rounds (with amounts), acquisitions, partnerships, market shifts.
 
 ## 6. Looking Ahead
 Upcoming releases, conferences, emerging trends to watch.
 
 ## 7. Training Topic Opportunities
-Based on the developments above, recommend 3-5 training topics that would be timely and valuable. For each:
+Based on the developments, recommend 3-5 timely training topics:
 - Why it's relevant now
-- Suggested approach/curriculum outline
+- Suggested approach/curriculum
 - Target audience
 
 ## 8. Three Things to Do This Week
@@ -49,113 +144,176 @@ Specific, actionable recommendations based on this week's developments.
 ---
 
 **Guidelines:**
-- Include specific dates and source links for all major items
+- Include specific dates and source URLs for all major items
 - Keep descriptions to 2-3 sentences each
+- Note uncertainty if information seems conflicting
 - Prioritize developments with immediate practical implications
-- Include pricing where relevant for enterprise planning
-- Note any security concerns or incidents
 - Focus on: OpenAI, Anthropic, Google, xAI, Meta, Microsoft, plus significant open source
 
-Search comprehensively across AI news, company blogs, research papers, and industry analysis."""
+---
+
+Here are the search results to analyze:
+
+{search_results}
+
+---
+
+Create the intelligence briefing now:"""
 
 
-def generate_briefing() -> str:
-    """Generate the AI intelligence briefing using Claude with web search."""
+async def generate_with_claude_code(search_results: str, use_oauth: bool = True) -> str:
+    """Generate briefing using Claude Code SDK."""
     
-    client = anthropic.Anthropic()  # Uses ANTHROPIC_API_KEY env var
+    auth_method = "OAuth (Claude Max)" if use_oauth else "API Key"
+    print(f"🤖 Generating briefing with Claude Code SDK...")
+    print(f"   Authentication: {auth_method}")
+    print()
     
-    today = datetime.now().strftime("%B %d, %Y")
-    week_ago = (datetime.now() - timedelta(days=7)).strftime("%B %d, %Y")
+    prompt = BRIEFING_PROMPT.format(search_results=search_results)
     
-    print(f"Generating AI Intelligence Briefing for {today}...")
-    print(f"Coverage period: {week_ago} to {today}")
-    print("This may take 2-3 minutes as Claude searches and synthesizes information...\n")
-    
-    response = client.messages.create(
-        model=MODEL,
-        max_tokens=MAX_TOKENS,
-        tools=[{
-            "type": "web_search_20250305",
-            "name": "web_search"
-        }],
-        messages=[{
-            "role": "user",
-            "content": f"Today is {today}. {BRIEFING_PROMPT}"
-        }]
+    options = ClaudeCodeOptions(
+        system_prompt="You are an expert AI industry analyst creating weekly intelligence briefings.",
+        max_turns=1,
     )
     
-    # Extract text content from response
-    briefing_content = ""
-    for block in response.content:
-        if hasattr(block, 'text'):
-            briefing_content += block.text
+    start_time = time.time()
+    response_text = ""
     
-    return briefing_content
+    try:
+        # Choose query function based on authentication method
+        query_func = query_with_oauth if use_oauth else query
+        
+        async for message in query_func(prompt=prompt, options=options):
+            if isinstance(message, AssistantMessage):
+                for block in message.content:
+                    if isinstance(block, TextBlock):
+                        response_text += block.text
+            elif isinstance(message, ResultMessage):
+                elapsed = time.time() - start_time
+                cost = getattr(message, 'cost_usd', 0) or 0
+                print(f"✅ Generation complete in {elapsed:.1f}s")
+                if cost > 0:
+                    print(f"   Cost: ${cost:.4f}")
+        
+        return response_text
+    
+    except Exception as e:
+        print(f"❌ Error during generation: {e}")
+        raise
 
 
-def save_briefing(content: str) -> Path:
-    """Save the briefing to a markdown file."""
+# =============================================================================
+# OUTPUT
+# =============================================================================
+
+def save_briefing(content: str, search_results: str, use_oauth: bool) -> Path:
+    """Save briefing and search data."""
     
     OUTPUT_DIR.mkdir(exist_ok=True)
-    
     date_str = datetime.now().strftime("%Y-%m-%d")
-    filename = f"AI_Intelligence_Briefing_{date_str}.md"
-    filepath = OUTPUT_DIR / filename
     
-    # Add header with metadata
+    auth_method = "Claude Max (OAuth)" if use_oauth else "API Key"
+    
+    # Save briefing
+    briefing_file = OUTPUT_DIR / f"AI_Intelligence_Briefing_{date_str}.md"
     header = f"""# AI Intelligence Briefing
-**Generated:** {datetime.now().strftime("%B %d, %Y at %H:%M UTC")}  
-**Coverage:** Previous 7-14 days  
-**Model:** {MODEL}
+**Generated:** {datetime.now().strftime("%B %d, %Y at %H:%M")}  
+**Coverage:** Previous 7 days  
+**Model:** Claude via Claude Code SDK  
+**Authentication:** {auth_method}  
+**Search:** DuckDuckGo
 
 ---
 
 """
+    briefing_file.write_text(header + content)
+    print(f"✅ Briefing: {briefing_file}")
     
-    full_content = header + content
-    filepath.write_text(full_content)
+    # Save search results
+    search_file = OUTPUT_DIR / f"search_results_{date_str}.md"
+    search_file.write_text(search_results)
+    print(f"✅ Search data: {search_file}")
     
-    print(f"✅ Briefing saved to: {filepath}")
-    return filepath
+    return briefing_file
+
+
+# =============================================================================
+# MAIN
+# =============================================================================
+
+async def async_main(args):
+    """Async main function."""
+    
+    print("=" * 60)
+    print("AI INTELLIGENCE BRIEFING GENERATOR")
+    print("(Claude Code SDK - Works with Claude Max!)")
+    print("=" * 60)
+    print(f"Date: {datetime.now().strftime('%B %d, %Y %H:%M')}")
+    print(f"Auth: {'OAuth (Claude Max)' if args.oauth else 'API Key'}")
+    print("=" * 60)
+    
+    # Search
+    if args.skip_search:
+        search_files = sorted(OUTPUT_DIR.glob("search_results_*.md"), reverse=True)
+        if not search_files:
+            print("❌ No cached search results found")
+            return 1
+        search_results = search_files[0].read_text()
+        print(f"📄 Using cached: {search_files[0]}")
+    else:
+        search_results = gather_search_results()
+    
+    # Generate
+    briefing = await generate_with_claude_code(search_results, use_oauth=args.oauth)
+    
+    if not briefing:
+        print("❌ No content generated")
+        return 1
+    
+    # Save
+    output_path = save_briefing(briefing, search_results, args.oauth)
+    
+    print("\n" + "=" * 60)
+    print("COMPLETE")
+    print("=" * 60)
+    print(f"Output: {output_path}")
+    
+    # GitHub Actions output
+    if gh_output := os.environ.get("GITHUB_OUTPUT"):
+        with open(gh_output, "a") as f:
+            f.write(f"briefing_path={output_path}\n")
+            f.write(f"briefing_date={datetime.now().strftime('%Y-%m-%d')}\n")
+    
+    return 0
 
 
 def main():
-    """Main entry point."""
+    parser = argparse.ArgumentParser(
+        description="Generate AI Intelligence Briefing using Claude Code SDK"
+    )
+    parser.add_argument(
+        "--oauth", 
+        action="store_true", 
+        default=True,
+        help="Use OAuth authentication (default, requires Claude Max)"
+    )
+    parser.add_argument(
+        "--api-key",
+        action="store_true",
+        help="Use API key authentication instead of OAuth"
+    )
+    parser.add_argument(
+        "--skip-search", 
+        action="store_true", 
+        help="Reuse cached search results"
+    )
+    args = parser.parse_args()
     
-    # Check for API key
-    if not os.environ.get("ANTHROPIC_API_KEY"):
-        print("❌ Error: ANTHROPIC_API_KEY environment variable not set")
-        sys.exit(1)
+    # Handle auth flags
+    if args.api_key:
+        args.oauth = False
     
-    try:
-        # Generate the briefing
-        content = generate_briefing()
-        
-        # Save to file
-        filepath = save_briefing(content)
-        
-        # Print summary
-        print(f"\n{'='*60}")
-        print("BRIEFING GENERATION COMPLETE")
-        print(f"{'='*60}")
-        print(f"Output: {filepath}")
-        print(f"Length: {len(content):,} characters")
-        
-        # Set GitHub Actions output if running in CI
-        github_output = os.environ.get("GITHUB_OUTPUT")
-        if github_output:
-            with open(github_output, "a") as f:
-                f.write(f"briefing_path={filepath}\n")
-                f.write(f"briefing_date={datetime.now().strftime('%Y-%m-%d')}\n")
-        
-        return 0
-        
-    except anthropic.APIError as e:
-        print(f"❌ Anthropic API Error: {e}")
-        return 1
-    except Exception as e:
-        print(f"❌ Error: {e}")
-        return 1
+    return asyncio.run(async_main(args))
 
 
 if __name__ == "__main__":
