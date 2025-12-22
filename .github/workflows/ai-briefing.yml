@@ -20,31 +20,29 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
       
-      - name: Verify Claude Code CLI
+      - name: Verify environment
         run: |
-          echo "Checking Claude Code CLI..."
+          echo "=== Environment Check ==="
+          echo "Python: $(python3 --version)"
+          echo "Node: $(node --version 2>/dev/null || echo 'not found')"
+          echo "Claude: $(claude --version 2>/dev/null || echo 'not found')"
+          
           if ! command -v claude &> /dev/null; then
             echo "❌ Claude Code CLI not found"
-            echo "   Install with: npm install -g @anthropic-ai/claude-code"
             exit 1
           fi
-          echo "✅ Claude Code CLI found"
-          echo "Version: $(claude --version 2>/dev/null || echo 'unknown')"
+          echo "✅ All tools found"
       
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-          cache: 'pip'
-      
-      - name: Install dependencies
-        run: pip install -r requirements-minimal.txt
+      - name: Install Python dependencies
+        run: |
+          python3 -m pip install --upgrade pip
+          python3 -m pip install -r requirements-minimal.txt
       
       - name: Generate AI Intelligence Briefing
         id: generate
         run: |
           echo "Generating briefing with Claude Max subscription..."
-          python generate_briefing_cli.py
+          python3 generate_briefing_cli.py
           
           BRIEFING_FILE=$(ls -t briefings/AI_Intelligence_Briefing_*.md | head -1)
           echo "briefing_path=$BRIEFING_FILE" >> $GITHUB_OUTPUT
@@ -72,8 +70,8 @@ jobs:
           EMAIL_TO: ${{ vars.EMAIL_TO }}
           EMAIL_FROM: ${{ vars.EMAIL_FROM }}
         run: |
-          pip install sendgrid -q
-          python send_email.py "${{ steps.generate.outputs.briefing_path }}"
+          python3 -m pip install sendgrid -q
+          python3 send_email.py "${{ steps.generate.outputs.briefing_path }}"
       
       - name: Job Summary
         run: |
