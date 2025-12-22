@@ -1,32 +1,35 @@
-name: Weekly AI Intelligence Briefing
+name: Weekly AI Intelligence Briefing (Claude Max)
+
+# Runs on YOUR machine via self-hosted runner where Claude CLI is authenticated
 
 on:
-  # Run every Monday at 8:00 AM UTC
   schedule:
-    - cron: '0 8 * * 1'
+    - cron: '0 8 * * 1'  # Every Monday at 8 AM UTC
   
-  # Allow manual trigger from GitHub UI
-  workflow_dispatch:
-    inputs:
-      send_email:
-        description: 'Send email notification'
-        required: false
-        default: 'true'
-        type: choice
-        options:
-          - 'true'
-          - 'false'
+  workflow_dispatch:  # Manual trigger
 
 permissions:
   contents: write
 
 jobs:
   generate-briefing:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, claude-code]
+    timeout-minutes: 20
     
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+      
+      - name: Verify Claude Code CLI
+        run: |
+          echo "Checking Claude Code CLI..."
+          if ! command -v claude &> /dev/null; then
+            echo "❌ Claude Code CLI not found"
+            echo "   Install with: npm install -g @anthropic-ai/claude-code"
+            exit 1
+          fi
+          echo "✅ Claude Code CLI found"
+          echo "Version: $(claude --version 2>/dev/null || echo 'unknown')"
       
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -35,13 +38,17 @@ jobs:
           cache: 'pip'
       
       - name: Install dependencies
-        run: pip install -r requirements.txt
+        run: pip install -r requirements-minimal.txt
       
       - name: Generate AI Intelligence Briefing
         id: generate
-        env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-        run: python generate_briefing.py
+        run: |
+          echo "Generating briefing with Claude Max subscription..."
+          python generate_briefing_cli.py
+          
+          BRIEFING_FILE=$(ls -t briefings/AI_Intelligence_Briefing_*.md | head -1)
+          echo "briefing_path=$BRIEFING_FILE" >> $GITHUB_OUTPUT
+          echo "briefing_date=$(date +'%Y-%m-%d')" >> $GITHUB_OUTPUT
       
       - name: Commit briefing to repository
         run: |
@@ -57,22 +64,25 @@ jobs:
           name: ai-briefing-${{ steps.generate.outputs.briefing_date }}
           path: briefings/
           retention-days: 90
-
-      # Optional: Send email notification via SendGrid
+      
       - name: Send email notification
-        if: ${{ github.event.inputs.send_email != 'false' && vars.SENDGRID_ENABLED == 'true' }}
+        if: ${{ vars.EMAIL_ENABLED == 'true' }}
         env:
           SENDGRID_API_KEY: ${{ secrets.SENDGRID_API_KEY }}
           EMAIL_TO: ${{ vars.EMAIL_TO }}
           EMAIL_FROM: ${{ vars.EMAIL_FROM }}
-        run: python send_email.py "${{ steps.generate.outputs.briefing_path }}"
-
-      # Optional: Post to Slack
-      - name: Post to Slack
-        if: ${{ vars.SLACK_ENABLED == 'true' }}
-        env:
-          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
         run: |
-          curl -X POST -H 'Content-type: application/json' \
-            --data "{\"text\":\"📊 New AI Intelligence Briefing available: https://github.com/${{ github.repository }}/blob/main/${{ steps.generate.outputs.briefing_path }}\"}" \
-            $SLACK_WEBHOOK_URL
+          pip install sendgrid -q
+          python send_email.py "${{ steps.generate.outputs.briefing_path }}"
+      
+      - name: Job Summary
+        run: |
+          echo "## 📊 AI Intelligence Briefing Generated" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Date:** $(date +'%B %d, %Y')" >> $GITHUB_STEP_SUMMARY
+          echo "**Method:** Claude CLI (Claude Max subscription)" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Preview" >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          head -80 "${{ steps.generate.outputs.briefing_path }}" >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
