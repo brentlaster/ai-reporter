@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """
-AI Intelligence Briefing Generator (CLI Version)
-Uses Claude Code CLI directly - simplest approach for Claude Max users.
-No SDK needed, just the Claude CLI!
+AI Intelligence Briefing Generator (NewsAPI Version)
+Uses NewsAPI for reliable, date-filtered news search.
+
+NewsAPI Free Tier: 100 requests/day, 1 month of articles
+Get your free API key at: https://newsapi.org/register
 """
 
 import subprocess
 import json
-from ddgs import DDGS
+import requests
 from datetime import datetime, timedelta
 from pathlib import Path
 import sys
@@ -21,29 +23,32 @@ import shutil
 # =============================================================================
 
 OUTPUT_DIR = Path("briefings")
-SEARCH_RESULTS_PER_QUERY = 8
+NEWSAPI_KEY = os.environ.get("NEWSAPI_KEY", "")
+ARTICLES_PER_QUERY = 10
 
+# Search queries for NewsAPI
+# These are optimized for NewsAPI's search - it handles natural language well
 SEARCH_QUERIES = [
-    "AI model releases this week {date_range}",
-    "OpenAI GPT announcement news {date_range}",
-    "Anthropic Claude update release {date_range}",
-    "Google Gemini DeepMind news {date_range}",
-    "xAI Grok release update {date_range}",
-    "AI regulation policy government law {date_range}",
-    "enterprise AI adoption business {date_range}",
-    "AI safety incident concerns {date_range}",
-    "AI startup funding round investment {date_range}",
-    "open source AI LLM model release {date_range}",
-    "MCP model context protocol {date_range}",
-    "AI benchmark results evaluation {date_range}",
-    "AI coding tools GitHub Copilot Cursor {date_range}",
-    "Meta AI Llama release {date_range}",
-    "Microsoft AI Copilot Azure news {date_range}",
+    "OpenAI GPT",
+    "Anthropic Claude AI",
+    "Google Gemini AI",
+    "xAI Grok",
+    "artificial intelligence regulation",
+    "enterprise AI adoption",
+    "AI safety",
+    "AI startup funding",
+    "open source LLM",
+    "AI model release",
+    "GitHub Copilot",
+    "Meta Llama AI",
+    "Microsoft Copilot",
+    "machine learning breakthrough",
+    "generative AI",
 ]
 
 BRIEFING_PROMPT = """You are an AI industry analyst creating a comprehensive weekly intelligence briefing.
 
-Based on the search results provided, create a detailed briefing with these sections:
+Based on the news articles provided, create a detailed briefing with these sections:
 
 ## 1. Critical Developments 🚨
 Major model releases, regulatory changes, safety incidents. Flag truly critical items with 🚨.
@@ -51,12 +56,15 @@ Include: release dates, key capabilities, pricing if mentioned, source URLs.
 
 ## 2. Technical Advances
 New capabilities, benchmark results, protocol updates (especially MCP), open source releases.
+Compare to previous versions where relevant.
 
 ## 3. Business Impact
 Enterprise adoption data, ROI metrics, vendor announcements, pricing changes.
+Include specific numbers and percentages where available.
 
 ## 4. Practical Applications
 New tools available to practitioners, integration options, accessibility updates.
+Note which are generally available vs limited preview.
 
 ## 5. Industry Movements
 Funding rounds (with amounts), acquisitions, partnerships, market shifts.
@@ -83,7 +91,7 @@ Guidelines:
 
 ---
 
-Here are the search results to analyze:
+Here are the news articles to analyze:
 
 {search_results}
 
@@ -92,55 +100,102 @@ Here are the search results to analyze:
 Create the intelligence briefing now:"""
 
 # =============================================================================
-# SEARCH
+# NEWSAPI SEARCH
 # =============================================================================
 
-def search_web(query: str, max_results: int = SEARCH_RESULTS_PER_QUERY) -> list[dict]:
-    """Search using DuckDuckGo."""
+def search_newsapi(query: str, from_date: str, to_date: str, api_key: str) -> list[dict]:
+    """Search NewsAPI for articles."""
+    url = "https://newsapi.org/v2/everything"
+    
+    params = {
+        "q": query,
+        "from": from_date,
+        "to": to_date,
+        "language": "en",
+        "sortBy": "relevancy",
+        "pageSize": ARTICLES_PER_QUERY,
+        "apiKey": api_key,
+    }
+    
     try:
-        with DDGS() as ddgs:
-            return list(ddgs.text(query, max_results=max_results))
-    except Exception as e:
-        print(f"  ⚠️  Search failed: {e}")
+        response = requests.get(url, params=params, timeout=30)
+        data = response.json()
+        
+        if data.get("status") != "ok":
+            error_msg = data.get("message", "Unknown error")
+            if "apiKey" in error_msg.lower():
+                print(f"  ⚠️  API key issue: {error_msg}")
+            else:
+                print(f"  ⚠️  NewsAPI error: {error_msg}")
+            return []
+        
+        return data.get("articles", [])
+    
+    except requests.exceptions.RequestException as e:
+        print(f"  ⚠️  Request failed: {e}")
         return []
 
 
-def gather_search_results() -> str:
-    """Run all search queries."""
+def gather_search_results(api_key: str) -> str:
+    """Run all search queries via NewsAPI."""
     today = datetime.now()
     week_ago = today - timedelta(days=7)
-    date_range = f"{week_ago.strftime('%B %d')} to {today.strftime('%B %d, %Y')}"
+    
+    from_date = week_ago.strftime("%Y-%m-%d")
+    to_date = today.strftime("%Y-%m-%d")
     
     all_results = []
     seen_urls = set()
     
-    print(f"\n📡 Searching for AI news ({date_range})...\n")
+    print(f"\n📡 Searching NewsAPI for AI news...")
+    print(f"   Coverage: {week_ago.strftime('%B %d')} - {today.strftime('%B %d, %Y')}\n")
     
-    for i, query_template in enumerate(SEARCH_QUERIES, 1):
-        query = query_template.format(date_range=date_range)
-        print(f"  [{i}/{len(SEARCH_QUERIES)}] {query[:55]}...")
+    for i, query in enumerate(SEARCH_QUERIES, 1):
+        print(f"  [{i}/{len(SEARCH_QUERIES)}] {query}...")
         
-        for r in search_web(query):
-            url = r.get('href', '')
+        articles = search_newsapi(query, from_date, to_date, api_key)
+        
+        for article in articles:
+            url = article.get("url", "")
             if url and url not in seen_urls:
                 seen_urls.add(url)
                 all_results.append({
-                    'title': r.get('title', ''),
-                    'url': url,
-                    'snippet': r.get('body', '')
+                    "title": article.get("title", ""),
+                    "url": url,
+                    "source": article.get("source", {}).get("name", ""),
+                    "published": article.get("publishedAt", "")[:10],  # Date only
+                    "description": article.get("description", ""),
+                    "content": article.get("content", ""),  # Truncated by NewsAPI
                 })
         
-        time.sleep(0.3)
+        time.sleep(0.2)  # Be nice to the API
     
-    print(f"\n✅ Found {len(all_results)} unique articles\n")
+    print(f"\n✅ Found {len(all_results)} unique articles from the past week\n")
     
-    formatted = "# Web Search Results\n\n"
-    for i, r in enumerate(all_results, 1):
-        formatted += f"## [{i}] {r['title']}\n"
-        formatted += f"URL: {r['url']}\n"
-        formatted += f"{r['snippet']}\n\n"
+    if len(all_results) < 10:
+        print("⚠️  Warning: Few results. You may be hitting API limits.")
+    
+    # Format for LLM
+    formatted = f"# AI News Articles - Past Week\n"
+    formatted += f"# Retrieved: {today.strftime('%B %d, %Y')}\n"
+    formatted += f"# Coverage: {week_ago.strftime('%B %d')} to {today.strftime('%B %d, %Y')}\n"
+    formatted += f"# Source: NewsAPI\n\n"
+    
+    for i, article in enumerate(all_results, 1):
+        formatted += f"## [{i}] {article['title']}\n"
+        formatted += f"Source: {article['source']}\n"
+        formatted += f"Date: {article['published']}\n"
+        formatted += f"URL: {article['url']}\n"
+        formatted += f"{article['description']}\n"
+        if article['content']:
+            # NewsAPI truncates content with "[+N chars]" - clean it up
+            content = article['content'].split("[+")[0].strip()
+            if content and content != article['description']:
+                formatted += f"{content}\n"
+        formatted += "\n"
     
     return formatted
+
 
 # =============================================================================
 # CLAUDE CLI
@@ -148,12 +203,10 @@ def gather_search_results() -> str:
 
 def find_claude_cli() -> str:
     """Find the Claude CLI executable."""
-    # Try common locations
     claude_path = shutil.which("claude")
     if claude_path:
         return claude_path
     
-    # Try npm global paths
     for path in [
         os.path.expanduser("~/.npm-global/bin/claude"),
         "/usr/local/bin/claude",
@@ -165,6 +218,41 @@ def find_claude_cli() -> str:
     raise FileNotFoundError(
         "Claude CLI not found. Install with: npm install -g @anthropic-ai/claude-code"
     )
+
+
+def test_claude_cli(claude_path: str) -> bool:
+    """Test that Claude CLI is working properly."""
+    print("🧪 Testing Claude CLI...")
+    
+    try:
+        result = subprocess.run(
+            [claude_path, "--print", "-p", "Respond with exactly: CLAUDE_OK"],
+            capture_output=True,
+            text=True,
+            timeout=60
+        )
+        
+        if "CLAUDE_OK" in result.stdout:
+            print("✅ Claude CLI is working")
+            return True
+        
+        if "avx" in result.stderr.lower() or "bun" in result.stderr.lower():
+            print("⚠️  Bun warning detected, but continuing...")
+            # Check if we still got output
+            if result.stdout.strip():
+                print("✅ Claude CLI is working (despite warnings)")
+                return True
+        
+        print(f"❌ Claude CLI test failed")
+        print(f"   stdout: {result.stdout[:200] if result.stdout else '(empty)'}")
+        return False
+        
+    except subprocess.TimeoutExpired:
+        print("❌ Claude CLI test timed out")
+        return False
+    except Exception as e:
+        print(f"❌ Claude CLI test error: {e}")
+        return False
 
 
 def generate_with_claude_cli(search_results: str) -> str:
@@ -179,50 +267,40 @@ def generate_with_claude_cli(search_results: str) -> str:
     start_time = time.time()
     
     try:
-        # Run Claude CLI with the prompt
         result = subprocess.run(
             [
                 claude_path,
-                "--print",           # Print output to stdout
+                "--print",
                 "--output-format", "text",
-                "-p", prompt         # The prompt
+                "-p", prompt
             ],
             capture_output=True,
             text=True,
-            timeout=300  # 5 minute timeout
+            timeout=300
         )
         
         elapsed = time.time() - start_time
         
-        # Print any warnings (but don't fail on them)
+        # Filter out known harmless warnings
         if result.stderr:
-            # Filter out known harmless warnings
             stderr_lines = result.stderr.strip().split('\n')
             real_errors = [
                 line for line in stderr_lines 
                 if not any(ignore in line.lower() for ignore in [
-                    'avx support',
-                    'bun',
-                    'baseline',
-                    'warn:',
+                    'avx support', 'bun', 'baseline', 'warn:',
                 ])
             ]
             if real_errors:
                 print(f"⚠️  Warnings: {'; '.join(real_errors)}")
         
-        # Check if we got output - that's the real success criteria
         if result.stdout and result.stdout.strip():
             print(f"✅ Generation complete in {elapsed:.1f}s")
             return result.stdout
         
-        # No output - check return code for error details
         if result.returncode != 0:
             print(f"❌ Claude CLI exited with code {result.returncode}")
-            if result.stderr:
-                print(f"   Stderr: {result.stderr[:500]}")
             raise RuntimeError(f"Claude CLI failed with exit code {result.returncode}")
         
-        # Return code 0 but no output
         print("⚠️  Claude CLI returned no output")
         return ""
     
@@ -250,7 +328,7 @@ def save_briefing(content: str, search_results: str) -> Path:
 **Coverage:** Previous 7 days  
 **Model:** Claude (via Claude Code CLI)  
 **Authentication:** Claude Max (OAuth)  
-**Search:** DuckDuckGo
+**News Source:** NewsAPI
 
 ---
 
@@ -271,21 +349,52 @@ def save_briefing(content: str, search_results: str) -> Path:
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Generate AI Briefing using Claude CLI (Claude Max)"
+        description="Generate AI Briefing using NewsAPI + Claude CLI"
     )
     parser.add_argument(
         "--skip-search",
         action="store_true",
         help="Reuse cached search results"
     )
+    parser.add_argument(
+        "--skip-test",
+        action="store_true",
+        help="Skip Claude CLI test"
+    )
+    parser.add_argument(
+        "--api-key",
+        help="NewsAPI key (or set NEWSAPI_KEY env var)"
+    )
     args = parser.parse_args()
     
     print("=" * 60)
     print("AI INTELLIGENCE BRIEFING GENERATOR")
-    print("(Claude CLI - Uses your Claude Max subscription)")
+    print("(NewsAPI + Claude CLI)")
     print("=" * 60)
     print(f"Date: {datetime.now().strftime('%B %d, %Y %H:%M')}")
     print("=" * 60)
+    
+    # Get API key
+    api_key = args.api_key or NEWSAPI_KEY
+    if not api_key and not args.skip_search:
+        print("")
+        print("❌ NewsAPI key required!")
+        print("")
+        print("Get a free API key at: https://newsapi.org/register")
+        print("Then either:")
+        print("  1. Set environment variable: export NEWSAPI_KEY=your_key")
+        print("  2. Pass as argument: --api-key your_key")
+        print("  3. Create .env file with: NEWSAPI_KEY=your_key")
+        print("")
+        return 1
+    
+    # Load .env file if present
+    env_file = Path(__file__).parent / ".env"
+    if env_file.exists() and not api_key:
+        for line in env_file.read_text().splitlines():
+            if line.startswith("NEWSAPI_KEY="):
+                api_key = line.split("=", 1)[1].strip().strip('"\'')
+                break
     
     # Verify Claude CLI
     try:
@@ -294,6 +403,19 @@ def main():
     except FileNotFoundError as e:
         print(f"❌ {e}")
         return 1
+    
+    # Test Claude CLI
+    if not args.skip_test:
+        if not test_claude_cli(claude_path):
+            print("")
+            print("=" * 60)
+            print("CLAUDE CLI IS NOT WORKING")
+            print("=" * 60)
+            print("Common fixes:")
+            print("1. Reinstall Bun: curl -fsSL https://bun.sh/install | bash")
+            print("2. Reinstall Claude: npm install -g @anthropic-ai/claude-code")
+            print("3. Re-authenticate: claude -p 'hello'")
+            return 1
     
     # Search
     if args.skip_search:
@@ -304,7 +426,13 @@ def main():
         search_results = search_files[0].read_text()
         print(f"📄 Using cached: {search_files[0]}")
     else:
-        search_results = gather_search_results()
+        search_results = gather_search_results(api_key)
+    
+    # Verify we got results
+    if "## [1]" not in search_results:
+        print("❌ No search results found")
+        print("   Check your API key and internet connection")
+        return 1
     
     # Generate
     try:
@@ -313,8 +441,10 @@ def main():
         print(f"❌ Generation failed: {e}")
         return 1
     
-    if not briefing.strip():
-        print("❌ No content generated")
+    # Verify we got actual content
+    if not briefing or len(briefing.strip()) < 100:
+        print("❌ Claude returned empty or very short response")
+        print(f"   Response length: {len(briefing) if briefing else 0} chars")
         return 1
     
     # Save
