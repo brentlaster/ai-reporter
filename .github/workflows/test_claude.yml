@@ -9,48 +9,39 @@ jobs:
     timeout-minutes: 5
     
     steps:
-      - name: Debug Environment
+      - name: Test Claude with error capture
         run: |
-          echo "=== User & Environment ==="
+          echo "=== Testing Claude CLI ==="
           echo "User: $(whoami)"
-          echo "Home: $HOME"
-          echo "Shell: $SHELL"
+          echo "HOME: $HOME"
           echo ""
-          echo "=== Claude Location ==="
-          which claude || echo "NOT IN PATH"
-          echo ""
-          echo "=== Claude Auth Files ==="
-          ls -la ~/.claude/ 2>/dev/null || echo "No ~/.claude/"
-          ls -la ~/.config/claude-code/ 2>/dev/null || echo "No ~/.config/claude-code/"
-          ls -la ~/.config/claude/ 2>/dev/null || echo "No ~/.config/claude/"
           
-      - name: Test Claude CLI
-        run: |
-          echo "=== Test 1: Version ==="
-          claude --version 2>&1 || true
+          # Capture stdout and stderr separately
+          set +e  # Don't exit on error
+          
+          claude --print -p "Say: OK" > /tmp/claude_stdout.txt 2> /tmp/claude_stderr.txt
+          EXIT_CODE=$?
+          
+          echo "Exit code: $EXIT_CODE"
           echo ""
-          echo "=== Test 2: Simple prompt ==="
-          RESPONSE=$(claude --print -p "Say exactly: HELLO_FROM_CLAUDE" 2>&1)
-          echo "Response: $RESPONSE"
-          echo "Length: ${#RESPONSE} chars"
+          echo "=== STDOUT ==="
+          cat /tmp/claude_stdout.txt
           echo ""
-          if echo "$RESPONSE" | grep -q "HELLO_FROM_CLAUDE"; then
-            echo "✅ Claude is working!"
-          else
-            echo "❌ Claude did not respond correctly"
-            echo "Full response: $RESPONSE"
-          fi
+          echo "=== STDERR ==="
+          cat /tmp/claude_stderr.txt
+          echo ""
+          echo "STDOUT length: $(wc -c < /tmp/claude_stdout.txt) bytes"
+          echo "STDERR length: $(wc -c < /tmp/claude_stderr.txt) bytes"
       
-      - name: Test with login shell
-        shell: bash -l {0}
+      - name: Test with explicit HOME
         run: |
-          echo "=== Test with login shell ==="
-          echo "User: $(whoami)"
-          which claude || echo "NOT IN PATH"
-          RESPONSE=$(claude --print -p "Say exactly: LOGIN_SHELL_OK" 2>&1)
-          echo "Response: $RESPONSE"
-          if echo "$RESPONSE" | grep -q "LOGIN_SHELL_OK"; then
-            echo "✅ Login shell works!"
-          else
-            echo "❌ Login shell didn't help"
-          fi
+          echo "=== Test with explicit HOME ==="
+          set +e
+          
+          export HOME=/Users/developer
+          claude --print -p "Say: OK" > /tmp/claude2_stdout.txt 2> /tmp/claude2_stderr.txt
+          EXIT_CODE=$?
+          
+          echo "Exit code: $EXIT_CODE"
+          echo "STDOUT: $(cat /tmp/claude2_stdout.txt)"
+          echo "STDERR: $(cat /tmp/claude2_stderr.txt)"
