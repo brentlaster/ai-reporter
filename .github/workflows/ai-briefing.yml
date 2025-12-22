@@ -2,8 +2,7 @@ name: Weekly AI Intelligence Briefing (NewsAPI)
 
 on:
   schedule:
-    - cron: '0 8 * * 1'  # Every Monday at 8 AM UTC
-  
+    - cron: '0 8 * * 1'
   workflow_dispatch:
 
 permissions:
@@ -12,7 +11,7 @@ permissions:
 jobs:
   generate-briefing:
     runs-on: [self-hosted, claude-code]
-    timeout-minutes: 20
+    timeout-minutes: 30
     
     env:
       NEWSAPI_KEY: ${{ secrets.NEWSAPI_KEY }}
@@ -21,41 +20,72 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
       
-      - name: Verify environment
+      - name: Debug environment
         run: |
-          echo "=== Environment Check ==="
-          echo "Python: $(python3 --version)"
-          echo "Claude: $(claude --version 2>/dev/null || echo 'not found')"
-          
-          if ! command -v claude &> /dev/null; then
-            echo "❌ Claude Code CLI not found"
-            exit 1
+          echo "=== Environment Debug ==="
+          echo "User: $(whoami)"
+          echo "Home: $HOME"
+          echo "Shell: $SHELL"
+          echo "PWD: $(pwd)"
+          echo ""
+          echo "=== PATH ==="
+          echo "$PATH" | tr ':' '\n'
+          echo ""
+          echo "=== Claude CLI ==="
+          which claude || echo "claude not in PATH"
+          claude --version 2>&1 || echo "claude --version failed"
+          echo ""
+          echo "=== Claude Auth Files ==="
+          ls -la ~/.claude/ 2>/dev/null || echo "No ~/.claude directory"
+          ls -la ~/.config/claude/ 2>/dev/null || echo "No ~/.config/claude directory"
+          echo ""
+          echo "=== Test Claude CLI ==="
+          claude --print -p "Say exactly: AUTH_OK" 2>&1 | head -20
+          echo ""
+          echo "=== Python ==="
+          python3 --version
+          which python3
+          echo ""
+          echo "=== NEWSAPI_KEY ==="
+          if [ -n "$NEWSAPI_KEY" ]; then
+            echo "NEWSAPI_KEY is set (length: ${#NEWSAPI_KEY})"
+          else
+            echo "NEWSAPI_KEY is NOT set"
           fi
-          
-          if [ -z "$NEWSAPI_KEY" ]; then
-            echo "❌ NEWSAPI_KEY secret not set"
-            echo "   Add it in: Settings → Secrets → Actions → New repository secret"
-            exit 1
-          fi
-          
-          echo "✅ All requirements met"
       
       - name: Install Python dependencies
-        run: python3 -m pip install -r requirements.txt
+        run: python3 -m pip install requests
       
       - name: Generate AI Intelligence Briefing
         id: generate
         env:
           NEWSAPI_KEY: ${{ secrets.NEWSAPI_KEY }}
         run: |
-          echo "Generating briefing..."
-          python3 generate_briefing_cli.py --skip-test
+          echo "=== Starting Briefing Generation ==="
+          python3 generate_briefing_cli.py --skip-test 2>&1 | tee generation_output.txt
           
+          # Check if briefing was created
+          if ls briefings/AI_Intelligence_Briefing_*.md 1> /dev/null 2>&1; then
+            BRIEFING_FILE=$(ls -t briefings/AI_Intelligence_Briefing_*.md | head -1)
+            echo "briefing_path=$BRIEFING_FILE" >> $GITHUB_OUTPUT
+            echo "briefing_date=$(date +'%Y-%m-%d')" >> $GITHUB_OUTPUT
+            echo "✅ Briefing file created: $BRIEFING_FILE"
+          else
+            echo "❌ No briefing file created"
+            echo "=== Generation Output ==="
+            cat generation_output.txt
+            exit 1
+          fi
+      
+      - name: Show briefing preview
+        if: success()
+        run: |
           BRIEFING_FILE=$(ls -t briefings/AI_Intelligence_Briefing_*.md | head -1)
-          echo "briefing_path=$BRIEFING_FILE" >> $GITHUB_OUTPUT
-          echo "briefing_date=$(date +'%Y-%m-%d')" >> $GITHUB_OUTPUT
+          echo "=== Briefing Preview (first 100 lines) ==="
+          head -100 "$BRIEFING_FILE"
       
       - name: Commit briefing to repository
+        if: success()
         run: |
           git config --local user.email "github-actions[bot]@users.noreply.github.com"
           git config --local user.name "github-actions[bot]"
@@ -64,6 +94,7 @@ jobs:
           git push
       
       - name: Upload briefing artifact
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: ai-briefing-${{ steps.generate.outputs.briefing_date }}
@@ -71,7 +102,7 @@ jobs:
           retention-days: 90
       
       - name: Send email notification
-        if: ${{ vars.EMAIL_ENABLED == 'true' }}
+        if: success() && vars.EMAIL_ENABLED == 'true'
         env:
           SENDGRID_API_KEY: ${{ secrets.SENDGRID_API_KEY }}
           EMAIL_TO: ${{ vars.EMAIL_TO }}
@@ -81,12 +112,12 @@ jobs:
           python3 send_email.py "${{ steps.generate.outputs.briefing_path }}"
       
       - name: Job Summary
+        if: success()
         run: |
           echo "## 📊 AI Intelligence Briefing Generated" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "**Date:** $(date +'%B %d, %Y')" >> $GITHUB_STEP_SUMMARY
           echo "**News Source:** NewsAPI" >> $GITHUB_STEP_SUMMARY
-          echo "**Model:** Claude (Claude Max)" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "### Preview" >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
