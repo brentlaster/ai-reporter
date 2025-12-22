@@ -1,0 +1,56 @@
+name: Test Claude CLI in Runner
+
+on:
+  workflow_dispatch:
+
+jobs:
+  test-claude:
+    runs-on: [self-hosted, claude-code]
+    timeout-minutes: 5
+    
+    steps:
+      - name: Debug Environment
+        run: |
+          echo "=== User & Environment ==="
+          echo "User: $(whoami)"
+          echo "Home: $HOME"
+          echo "Shell: $SHELL"
+          echo ""
+          echo "=== Claude Location ==="
+          which claude || echo "NOT IN PATH"
+          echo ""
+          echo "=== Claude Auth Files ==="
+          ls -la ~/.claude/ 2>/dev/null || echo "No ~/.claude/"
+          ls -la ~/.config/claude-code/ 2>/dev/null || echo "No ~/.config/claude-code/"
+          ls -la ~/.config/claude/ 2>/dev/null || echo "No ~/.config/claude/"
+          
+      - name: Test Claude CLI
+        run: |
+          echo "=== Test 1: Version ==="
+          claude --version 2>&1 || true
+          echo ""
+          echo "=== Test 2: Simple prompt ==="
+          RESPONSE=$(claude --print -p "Say exactly: HELLO_FROM_CLAUDE" 2>&1)
+          echo "Response: $RESPONSE"
+          echo "Length: ${#RESPONSE} chars"
+          echo ""
+          if echo "$RESPONSE" | grep -q "HELLO_FROM_CLAUDE"; then
+            echo "✅ Claude is working!"
+          else
+            echo "❌ Claude did not respond correctly"
+            echo "Full response: $RESPONSE"
+          fi
+      
+      - name: Test with login shell
+        shell: bash -l {0}
+        run: |
+          echo "=== Test with login shell ==="
+          echo "User: $(whoami)"
+          which claude || echo "NOT IN PATH"
+          RESPONSE=$(claude --print -p "Say exactly: LOGIN_SHELL_OK" 2>&1)
+          echo "Response: $RESPONSE"
+          if echo "$RESPONSE" | grep -q "LOGIN_SHELL_OK"; then
+            echo "✅ Login shell works!"
+          else
+            echo "❌ Login shell didn't help"
+          fi
