@@ -1,0 +1,36 @@
+name: Find Claude Auth
+
+on:
+  workflow_dispatch:
+
+jobs:
+  find-auth:
+    runs-on: [self-hosted, claude-code]
+    timeout-minutes: 2
+    
+    steps:
+      - name: Find Claude auth files
+        run: |
+          echo "=== Looking for Claude auth files ==="
+          echo "HOME: $HOME"
+          echo ""
+          
+          echo "=== ~/.claude/ ==="
+          ls -la ~/.claude/ 2>/dev/null || echo "Not found"
+          
+          echo ""
+          echo "=== ~/.config/claude/ ==="
+          ls -la ~/.config/claude/ 2>/dev/null || echo "Not found"
+          
+          echo ""
+          echo "=== ~/.config/claude-code/ ==="
+          ls -la ~/.config/claude-code/ 2>/dev/null || echo "Not found"
+          
+          echo ""
+          echo "=== Find any claude config ==="
+          find ~ -name "*claude*" -type f 2>/dev/null | head -20 || echo "None found"
+          
+          echo ""
+          echo "=== Check XDG dirs ==="
+          echo "XDG_CONFIG_HOME: ${XDG_CONFIG_HOME:-not set}"
+          echo "XDG_DATA_HOME: ${XDG_DATA_HOME:-not set}"
