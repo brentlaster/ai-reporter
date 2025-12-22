@@ -1,12 +1,10 @@
-name: Weekly AI Intelligence Briefing (Claude Max)
-
-# Runs on YOUR machine via self-hosted runner where Claude CLI is authenticated
+name: Weekly AI Intelligence Briefing (NewsAPI)
 
 on:
   schedule:
     - cron: '0 8 * * 1'  # Every Monday at 8 AM UTC
   
-  workflow_dispatch:  # Manual trigger
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -16,6 +14,9 @@ jobs:
     runs-on: [self-hosted, claude-code]
     timeout-minutes: 20
     
+    env:
+      NEWSAPI_KEY: ${{ secrets.NEWSAPI_KEY }}
+    
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -24,25 +25,31 @@ jobs:
         run: |
           echo "=== Environment Check ==="
           echo "Python: $(python3 --version)"
-          echo "Node: $(node --version 2>/dev/null || echo 'not found')"
           echo "Claude: $(claude --version 2>/dev/null || echo 'not found')"
           
           if ! command -v claude &> /dev/null; then
             echo "❌ Claude Code CLI not found"
             exit 1
           fi
-          echo "✅ All tools found"
+          
+          if [ -z "$NEWSAPI_KEY" ]; then
+            echo "❌ NEWSAPI_KEY secret not set"
+            echo "   Add it in: Settings → Secrets → Actions → New repository secret"
+            exit 1
+          fi
+          
+          echo "✅ All requirements met"
       
       - name: Install Python dependencies
-        run: |
-          python3 -m pip install --upgrade pip
-          python3 -m pip install -r requirements-minimal.txt
+        run: python3 -m pip install -r requirements.txt
       
       - name: Generate AI Intelligence Briefing
         id: generate
+        env:
+          NEWSAPI_KEY: ${{ secrets.NEWSAPI_KEY }}
         run: |
-          echo "Generating briefing with Claude Max subscription..."
-          python3 generate_briefing_cli.py
+          echo "Generating briefing..."
+          python3 generate_briefing_cli.py --skip-test
           
           BRIEFING_FILE=$(ls -t briefings/AI_Intelligence_Briefing_*.md | head -1)
           echo "briefing_path=$BRIEFING_FILE" >> $GITHUB_OUTPUT
@@ -78,7 +85,8 @@ jobs:
           echo "## 📊 AI Intelligence Briefing Generated" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "**Date:** $(date +'%B %d, %Y')" >> $GITHUB_STEP_SUMMARY
-          echo "**Method:** Claude CLI (Claude Max subscription)" >> $GITHUB_STEP_SUMMARY
+          echo "**News Source:** NewsAPI" >> $GITHUB_STEP_SUMMARY
+          echo "**Model:** Claude (Claude Max)" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "### Preview" >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
