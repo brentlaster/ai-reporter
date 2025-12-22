@@ -194,12 +194,37 @@ def generate_with_claude_cli(search_results: str) -> str:
         
         elapsed = time.time() - start_time
         
-        if result.returncode != 0:
-            print(f"❌ Claude CLI error: {result.stderr}")
-            raise RuntimeError(f"Claude CLI failed: {result.stderr}")
+        # Print any warnings (but don't fail on them)
+        if result.stderr:
+            # Filter out known harmless warnings
+            stderr_lines = result.stderr.strip().split('\n')
+            real_errors = [
+                line for line in stderr_lines 
+                if not any(ignore in line.lower() for ignore in [
+                    'avx support',
+                    'bun',
+                    'baseline',
+                    'warn:',
+                ])
+            ]
+            if real_errors:
+                print(f"⚠️  Warnings: {'; '.join(real_errors)}")
         
-        print(f"✅ Generation complete in {elapsed:.1f}s")
-        return result.stdout
+        # Check if we got output - that's the real success criteria
+        if result.stdout and result.stdout.strip():
+            print(f"✅ Generation complete in {elapsed:.1f}s")
+            return result.stdout
+        
+        # No output - check return code for error details
+        if result.returncode != 0:
+            print(f"❌ Claude CLI exited with code {result.returncode}")
+            if result.stderr:
+                print(f"   Stderr: {result.stderr[:500]}")
+            raise RuntimeError(f"Claude CLI failed with exit code {result.returncode}")
+        
+        # Return code 0 but no output
+        print("⚠️  Claude CLI returned no output")
+        return ""
     
     except subprocess.TimeoutExpired:
         print("❌ Claude CLI timed out after 5 minutes")
